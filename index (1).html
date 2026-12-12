@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Banked Runway Lab</title>
+<meta name="claude:search" content="A 3D interactive game and physics simulator of a circular banked runway for aircraft take-off. Players tune bank angle, radius, crosswind, rain, surface and aircraft class, then fly the ground roll and are scored on tyre friction, passenger comfort, fuel penalty and gear loads. Resembles a flight sim or engineering sandbox.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--pn:rgba(255,255,255,.82);--tx:#12202f;--mu:#52657a;--ac:#0b6bcb;--bd:rgba(0,0,0,.12);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--pn:rgba(10,16,28,.74);--tx:#e8eef7;--mu:#98a9bd;--ac:#4fb0ff;--bd:rgba(255,255,255,.14)}}
+:root[data-theme="dark"]{--pn:rgba(10,16,28,.74);--tx:#e8eef7;--mu:#98a9bd;--ac:#4fb0ff;--bd:rgba(255,255,255,.14)}
+html,body{height:100%;margin:0;background:#0b1320;overflow:hidden;font:13px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--tx)}
+canvas#gl{position:fixed;inset:0;width:100%;height:100%;display:block}
+.pn{position:fixed;background:var(--pn);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#hud{left:10px;top:calc(10px + env(safe-area-inset-top,0px));width:230px}
+#ctl{right:10px;top:calc(10px + env(safe-area-inset-top,0px));width:250px;max-height:calc(100% - 120px);overflow:auto}
+#bar{left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:14px;align-items:center;max-width:calc(100% - 20px)}
+h3{margin:0 0 6px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mu)}
+.r{display:flex;justify-content:space-between;gap:8px}.r b{font-variant-numeric:tabular-nums}
+.sl{margin:5px 0}.sl label{display:flex;justify-content:space-between;color:var(--mu)}.sl input{width:100%;accent-color:var(--ac)}
+select,button{font:inherit;color:var(--tx);background:transparent;border:1px solid var(--bd);border-radius:8px;padding:5px 8px;cursor:pointer}
+button.p{background:var(--ac);color:#fff;border:0;font-weight:600}
+select{width:100%;margin:3px 0;background:var(--pn)}
+.g{width:150px}.g i{display:block;height:9px;border-radius:5px;background:#3ddc84;width:0;transition:background .2s}.g div{height:9px;border-radius:5px;background:var(--bd);overflow:hidden}
+#st{font-weight:700;font-size:15px;margin-bottom:4px}
+#res{left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,90%);display:none;text-align:center}
+#res h2{margin:0 0 4px}#res .s{font-size:30px;color:#ffc53d;letter-spacing:4px}#res .k{text-align:left;margin:8px 0}
+canvas#ch{width:100%;height:64px;display:block}
+.mp{z-index:9;left:50%;top:50%;transform:translate(-50%,-50%);width:min(580px,92%);max-height:82%;overflow:auto;display:none}.mp h4{margin:10px 0 2px;color:var(--ac)}.mp p{margin:2px 0}.mp table{width:100%;border-collapse:collapse;font:11px ui-monospace,monospace}.mp td,.mp th{border-bottom:1px solid var(--bd);padding:2px 4px;text-align:right}.mp th{color:var(--mu)}.mp td:first-child,.mp th:first-child{text-align:left}.mp code{color:var(--ac);font:12px ui-monospace,monospace}#cp{position:fixed;inset:0;pointer-events:none;display:none;box-sizing:border-box;border:solid #101114;border-width:12vh 5vw 30vh 5vw}#pfd{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(70px + env(safe-area-inset-bottom,0px));background:#0b0d12;color:#7dff9a;font:13px/1.5 ui-monospace,monospace;padding:8px 14px;border:2px solid #2b2f38;border-radius:6px;min-width:290px;text-align:center}#sat{position:fixed;inset:0;pointer-events:none;display:none;background:repeating-linear-gradient(0deg,rgba(0,0,0,.07) 0 1px,transparent 1px 3px),radial-gradient(transparent 55%,rgba(0,0,0,.55));color:#9fe;font:11px ui-monospace,monospace;box-shadow:inset 0 0 0 2px rgba(150,255,230,.35)}#sat b{position:absolute;left:14px;bottom:90px}@media(max-width:720px){#ctl{width:190px;font-size:11px}#hud{width:170px;font-size:11px}.g{width:80px}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div class="pn" id="hud">
+  <div id="st">Ready</div>
+  <div class="r"><span>Speed</span><b id="vS">0</b></div>
+  <div class="r"><span>Ideal speed (zero side force)</span><b id="vI">0</b></div>
+  <div class="r"><span>Speed vs ideal</span><b id="dv">-</b></div>
+  <div class="r"><span>Felt-vs-visual conflict</span><b id="th">0°</b></div>
+  <div class="r"><span>Main-gear side ratio</span><b id="mg">0</b></div>
+  <div class="r"><span>Cornering fuel penalty</span><b id="fu">0 g</b></div>
+  <div class="r"><span>Water film</span><b id="wf">0 mm</b></div>
+  <div class="r"><span>Footprint</span><b id="fp">0</b></div>
+  <h3 style="margin-top:8px">Friction demand vs speed</h3>
+  <canvas id="ch" width="420" height="110"></canvas>
+</div>
+<div class="pn" id="ctl">
+  <h3 id="ct" style="cursor:pointer">Design the runway ▾</h3><div id="cb">
+  <div id="sl"></div>
+  <select id="ac"><option value="a380">Airbus A380-800</option><option value="narrowbody">Narrowbody airliner</option><option value="turboprop">Light turboprop</option></select>
+  <select id="su"><option value="wet">Wet (rain)</option><option value="dry">Dry</option><option value="slush">Slush</option><option value="ice">Ice</option></select>
+  <select id="tod"><option value="day">Day</option><option value="dusk">Dusk</option><option value="night">Night</option></select>
+  <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+    <button id="r250">R for 250 km/h</button><button id="r300">R for 300 km/h</button>
+  </div>
+  </div><label style="display:block;margin-top:8px"><input type="checkbox" id="auto" checked> Auto throttle</label>
+  <label style="display:block"><input type="checkbox" id="warp"> 3× time warp</label>
+  <label style="display:block"><input type="checkbox" id="fl"> Random failures</label>
+  <div style="display:flex;gap:6px;margin-top:8px"><button class="p" id="go">Launch</button><button id="cam">Camera (C)</button><button id="ld">Land</button><button id="rpb">Report</button><button id="mb">Manual</button></div>
+  <p style="color:var(--mu);margin:8px 0 0">W throttle · S brake · A/D steer · R reset. Reach lift-off speed without skidding off the runway.</p>
+</div>
+<div class="pn" id="bar">
+  <div><div class="r"><span>Tyre friction used</span><b id="uV">0%</b></div><div class="g"><div><i id="uB"></i></div></div></div>
+  <div><div class="r"><span>Bank</span><b id="bV">15°</b></div></div>
+  <button id="tb">Throttle</button><button id="bk">Brake</button>
+</div>
+<div class="pn" id="res"></div>
+<div id="cp"><i style="position:absolute;left:31%;top:0;bottom:0;width:2.4vw;background:#0c0d10;transform:skewX(-6deg)"></i><i style="position:absolute;left:67%;top:0;bottom:0;width:2.4vw;background:#0c0d10;transform:skewX(6deg)"></i><canvas id="ah" width="170" height="104" style="display:none"></canvas><div id="pfd" style="display:none"></div></div><canvas id="ds" style="position:fixed;left:0;bottom:0;width:100%;height:30vh;display:none;pointer-events:none;z-index:2"></canvas>
+<div id="er" style="position:fixed;left:8px;right:8px;bottom:8px;z-index:20;background:#7a1010;color:#fff;font:12px ui-monospace,monospace;padding:8px;border-radius:8px;display:none"></div>
+<div class="pn" id="ask" style="left:50%;bottom:calc(90px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:none;text-align:center;z-index:8"></div><div class="pn" id="ts" style="left:50%;top:calc(14px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:none;z-index:8"></div><div id="sat"><b>SAT-7 · PAN-SHARPENED · GSD 0.31 m · simulated imagery</b></div>
+<div class="pn mp" id="rp" style="width:min(800px,95%)"><button id="rx" style="float:right">Close ✕</button><button id="rcp" style="float:right;margin-right:6px">Copy text</button><h3 id="rt">Engineering report</h3><canvas id="rc" width="720" height="200" style="width:100%"></canvas><div id="rbody"></div></div>
+<div class="pn mp" id="mp"><button id="mx" style="float:right">Close ✕</button><h3>Pilot manual</h3>
+<h4>Mission</h4><p>Design a banked circular runway, then fly an Airbus A380 take-off roll on it. Reach rotation speed without skidding, rotate to 8–10° of pitch, and climb away. Scoring uses tyre friction, comfort, fuel penalty, gear loads, tail clearance and land footprint.</p>
+<h4>Controls</h4><p><b>W</b> throttle · <b>S</b> brake · <b>A/D</b> steer (nosewheel and rudder) · <b>↑/↓</b> pitch · <b>C</b> camera (chase, side, cockpit, satellite) · <b>R</b> reset · <b>Space</b> launch. Tick Auto to let the computer handle throttle and rotation. Touch users have the Throttle and Brake buttons.</p>
+<h4>The physics</h4><p><b>Ideal speed</b> v = √(g·R·tan β): at this speed the bank alone supplies the turning force and the tyres carry almost none. Slower, gravity pulls you down the slope; faster, you drift outward.</p><p><b>Friction used</b> = total tyre force ÷ available grip (μ·N). Above 100% the aircraft skids. Wet, slush and ice cut μ; lift unloads the wheels near lift-off, so the model stops scoring wheels at 70% lift.</p><p><b>Conflict angle</b>: difference between what your inner ear feels as down and what your eyes see. It peaks at the ideal speed and equals the bank angle there.</p><p><b>Gear side ratio</b>: sideways ÷ vertical load on the main gear, with load transfer between the two sides. Rollover happens when one side unloads completely.</p><p><b>Water film</b>: sheet-flow depth. Deeper than 2.5 mm and faster than the tyre hydroplaning speed, grip collapses to μ = 0.05. Steeper banking drains faster.</p><p><b>Crosswind</b>: on a circle the heading sweeps during the roll, so the peak crosswind is W·sin(Δψ/2).</p>
+<h4>Take-off procedure</h4><p>Full thrust, hold the centreline. Callouts: <b>V1</b> (88% of lift-off speed) is the decision speed; <b>ROTATE</b> at 96%. Pull to about 8° at roughly 3°/s. Lift-off needs at least 5° of pitch. Above 10° on the ground the tail strikes.</p>
+<h4>Failures (tick Random failures)</h4><p><b>Engine failure</b>: 25% less thrust and a yaw pull toward the dead engine. Counter with A/D. <b>Tyre burst</b>: drag and a sideways pull. Below V1 you should reject (brake); above V1 continue. High-speed rejected take-offs build brake energy (see BRAKE TEMP); too much means a brake fire. Overspeeding the tyres, rolling over or leaving the pavement ends in a crash with fire and smoke.</p>
+<h4>Landing</h4><p>Press <b>Land</b> for a final approach at 90 m. Hold about 73 m/s, keep the sink rate near 3 m/s, flare with ↑ in the last 15 m, and touch down within 8 m of the centreline with a sink rate under 3 m/s (6 m/s or more collapses the gear). Then brake with S to a stop; Auto does all of this for you. Braking also uses tyre grip, so wet or icy surfaces make a hard stop skid.</p><h4>More failures</h4><p><b>Hydraulic</b>: half braking, weak steering. <b>Electrical</b>: the primary display is lost. <b>Engine fire</b>: stop within 25 s or it burns through the wing. <b>Fuel leak</b>: the brake-fire limit halves. A warning tone sounds while a fault is active. Sound starts after your first click or key press.</p><h4>Live changes</h4><p>Any slider (bank, radius, wind, rain, width) and the surface can be changed during a roll without resetting. <b>P</b> pauses so you can adjust, <b>O</b> toggles slow motion. Watch <b>Speed vs ideal</b> and the friction curve to see whether to add or ease throttle to catch up with the new ideal speed. Changes are logged in the Report. The aircraft and time-of-day settings still need a restart.</p><h4>Reports</h4><p>Right after lift-off, and again when you have stopped after landing, a prompt offers the take-off or landing report. The Scorecard button shows your stars. The Report button always shows the current state.</p><h4>Satellite view</h4><p>Camera 4 is a simulated orbital image. The terrain is procedural, not real imagery.</p></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+window.onerror=(m,u,l)=>{const e=document.getElementById('er');e.style.display='block';e.textContent='Error: '+m+' (line '+l+'). Please send this message.'};
+const V3=THREE.Vector3,rad=d=>d*Math.PI/180,$=id=>document.getElementById(id),g0=9.81;
+const AC={a380:{m:560000,vl:83,sr:2900,tr:12.4,h:4.4,nf:.06,acy:260,tp:1.5e6,ts:1e-5,len:72.7,span:79.8,rad:2.4,eng:4},narrowbody:{m:72000,vl:77,sr:1900,tr:7.6,h:2.7,nf:.08,acy:90,tp:1.4e6,ts:1e-5,len:37,span:34,rad:2.0},
+          turboprop:{m:6800,vl:55,sr:600,tr:5.5,h:1.5,nf:.12,acy:20,tp:.55e6,ts:1.4e-5,len:14,span:17.7,rad:.85}};
+const SU={dry:{mu:.8,d:.15,w:0},wet:{mu:.55,d:.35,w:1},slush:{mu:.25,d:.3,w:1},ice:{mu:.1,d:0,w:0}};
+const P={beta:15,R:1835,wind:10,rain:50,ac:'a380',su:'wet',width:45};
+
+function depth(){const s=SU[P.su];if(!s.w)return 0;if(P.su==='slush')return .006;
+  const b=rad(P.beta),i=P.rain/3.6e6;return Math.pow(i*(P.width/Math.cos(b))*.02/Math.sqrt(Math.max(Math.tan(b),.015)),.6)}
+// ---- physics: JS port of the Python model (per unit mass) ----
+function phys(v){const a=AC[P.ac],b=rad(P.beta),cb=Math.cos(b),sb=Math.sin(b);
+  const we=P.wind*Math.sin(Math.min(a.sr/P.R/2,Math.PI/2));
+  const fw=.5*1.225*a.acy*we*Math.sqrt(v*v+we*we)*cb/a.m;
+  const ac=v*v/P.R,lf=Math.min(1,(v/a.vl)**2);
+  const n=Math.max(g0*cb+ac*sb-g0*lf,.15*g0),nf=Math.max(g0*(1-lf),.15*g0);
+  const A=ac*cb-g0*sb,fy=Math.abs(A)+fw,s=SU[P.su];let mu=s.mu*(1-s.d*v/80);
+  const vp=4.63*Math.sqrt(a.tp/6894.76),h=depth(),hy=s.w&&h>.0025&&v>vp;if(hy)mu=.05;
+  const util=Math.hypot(.02*n+BK,fy)/(mu*n),ld=lf<=.7;
+  const fg=Math.min(fy,mu*n),lt=Math.min(2*fg*a.h/(a.tr*(1-a.nf)*n),1),main=fg*(1+lt)/g0;
+  const gam=Math.atan2(g0*sb-ac*cb,g0*cb+ac*sb),th=Math.abs(b-gam)*180/Math.PI;
+  const fe=Math.min(Math.hypot(A,fw),mu*n),dD=fe*fe/(8*n)+.02*(n-nf);
+  return{n,mu,lf,lt:ld?lt:0,util:ld?util:0,th,main:ld?main:0,dD,A,fy,cap:mu*n,hy,h,we}}
+
+// ---- renderer / scene ----
+const cv=$('gl'),rd=new THREE.WebGLRenderer({canvas:cv,antialias:true,logarithmicDepthBuffer:true});
+rd.setPixelRatio(Math.min(devicePixelRatio,2));rd.shadowMap.enabled=true;rd.shadowMap.type=THREE.PCFSoftShadowMap;rd.outputEncoding=THREE.sRGBEncoding;rd.toneMapping=THREE.ACESFilmicToneMapping;rd.toneMappingExposure=.9;
+const scene=new THREE.Scene();scene.fog=new THREE.Fog(0xbcd3ea,1500,14000);
+const cam=new THREE.PerspectiveCamera(55,1,1,40000);
+const hemi=new THREE.HemisphereLight(0xcfe4ff,0x4a5a3a,.35);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xfff0d8,1.7);sun.position.set(-3000,2500,-1500);scene.add(sun,sun.target);sun.castShadow=true;const SO=new V3(-3000,2500,-1500),sc_=sun.shadow;sc_.mapSize.set(2048,2048);sc_.camera.left=sc_.camera.bottom=-130;sc_.camera.right=sc_.camera.top=130;sc_.camera.near=100;sc_.camera.far=6000;sc_.bias=-.0004;sc_.camera.updateProjectionMatrix();
+const sky=new THREE.Mesh(new THREE.SphereGeometry(20000,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,
+ uniforms:{sd:{value:sun.position.clone().normalize()},tn:{value:new THREE.Vector3(1,1,1)}},
+ vertexShader:'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'varying vec3 p;uniform vec3 sd,tn;void main(){float h=clamp(p.y,0.,1.);vec3 c=mix(vec3(.74,.84,.95),vec3(.16,.38,.78),pow(h,.55));float s=max(dot(p,sd),0.);c+=vec3(1.,.85,.6)*(pow(s,600.)*3.+pow(s,8.)*.25);float stv=step(.9988,fract(sin(dot(floor(p*260.),vec3(12.9,78.2,37.7)))*43758.5))*clamp(1.-tn.g*12.,0.,1.)*step(.02,p.y);gl_FragColor=vec4(c*tn+vec3(stv),1.);}'}));
+scene.add(sky);
+{const pm=new THREE.PMREMGenerator(rd),es=new THREE.Scene();es.add(new THREE.Mesh(new THREE.SphereGeometry(50,16,8),sky.material));window.regenEnv=()=>{scene.environment=pm.fromScene(es,0).texture};regenEnv()}
+function tex(w,h,fn,rep){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t}
+const noise=(x,w,h,col,n,a)=>{x.fillStyle=col;x.fillRect(0,0,w,h);for(let i=0;i<n;i++){const v=Math.random()*a;x.fillStyle=`rgba(${Math.random()<.5?255:0},${Math.random()<.5?255:0},${Math.random()<.5?255:0},${v/255})`;x.fillRect(Math.random()*w,Math.random()*h,2,2)}};
+const grassT=tex(512,512,(x,w,h)=>{const pal=['#5b7a34','#7d8f45','#a39a58','#6b5a3c','#3f5f2b','#8a7b4f','#586f3a','#9aa064'];for(let i=0;i<70;i++){const fw=40+Math.random()*160,fh=40+Math.random()*160,fx=Math.random()*w,fy=Math.random()*h;x.fillStyle=pal[i%8];x.fillRect(fx,fy,fw,fh);x.strokeStyle='rgba(0,0,0,.18)';x.lineWidth=2;for(let k=0;k<fw;k+=4){x.beginPath();x.moveTo(fx+k,fy);x.lineTo(fx+k,fy+fh);x.stroke()}}x.strokeStyle='#b9b29c';x.lineWidth=3;for(let i=0;i<5;i++){x.beginPath();x.moveTo(Math.random()*w,0);x.lineTo(Math.random()*w,h);x.stroke()}for(let i=0;i<22;i++){const cx=Math.random()*w,cy=Math.random()*h,rr=14+Math.random()*30;x.fillStyle='#2b4722';x.beginPath();x.arc(cx,cy,rr,0,7);x.fill();for(let k=0;k<40;k++){x.fillStyle=Math.random()<.5?'#1f3a1b':'#3b5b2c';x.fillRect(cx+(Math.random()-.5)*rr*1.8,cy+(Math.random()-.5)*rr*1.8,3,3)}}x.fillStyle='#31566c';x.beginPath();x.ellipse(w*.7,h*.25,38,16,.5,0,7);x.fill();x.strokeStyle='#8fa7a0';x.lineWidth=2;x.stroke();for(let i=0;i<45;i++){x.fillStyle='#cfc8ba';x.fillRect(Math.random()*w,Math.random()*h,3,3)}
+for(let i=0;i<6000;i++){x.fillStyle='rgba(0,0,0,'+Math.random()*.12+')';x.fillRect(Math.random()*w,Math.random()*h,2,2)}});grassT.repeat.set(30,30);
+const gg=new THREE.PlaneGeometry(60000,60000,220,220),gp=gg.attributes.position;for(let i=0;i<gp.count;i++){const x=gp.getX(i),y=gp.getY(i),d=Math.hypot(x,y),k=Math.min(1,Math.max(0,(d-7500)/5000)),h=Math.sin(x*.00035+1)*Math.cos(y*.0004)+.5*Math.sin(x*.0011+y*.0009+2)+.25*Math.sin(x*.0027-y*.0021);gp.setZ(i,k*k*(h+1.6)*220)}gg.computeVertexNormals();
+const ground=new THREE.Mesh(gg,new THREE.MeshStandardMaterial({map:grassT,roughness:1}));
+ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;ground.position.y=-.2;scene.add(ground);
+const rwT=tex(128,256,(x,w,h)=>{noise(x,w,h,'#3b3d42',5000,40);x.fillStyle='#e9e9e4';x.fillRect(0,8,w,3);x.fillRect(0,h-11,w,3);x.fillRect(0,h/2-2,w*.5,4)});
+{const m=new THREE.InstancedMesh(new THREE.ConeGeometry(1600,1700,5),new THREE.MeshStandardMaterial({color:0x6d7a6a,roughness:1}),40),d=new THREE.Object3D();m.frustumCulled=false;for(let i=0;i<40;i++){const f=i/40*6.283,r=13000+Math.random()*3000,s=.5+Math.random();d.position.set(r*Math.cos(f),850*s,r*Math.sin(f));d.scale.set(s,s,s);d.updateMatrix();m.setMatrixAt(i,d.matrix)}scene.add(m)}
+{window.CL=[];const ct=tex(128,128,x=>{for(let i=0;i<40;i++){const px=30+Math.random()*68,py=40+Math.random()*48,rr=14+Math.random()*22,q=x.createRadialGradient(px,py,0,px,py,rr);q.addColorStop(0,'rgba(255,255,255,.35)');q.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=q;x.fillRect(0,0,128,128)}});for(let i=0;i<70;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:ct,transparent:true,depthWrite:false,fog:false,opacity:.9}));s.scale.set(2500+Math.random()*2500,1100+Math.random()*700,1);s.position.set((Math.random()-.5)*30000,1800+Math.random()*1200,(Math.random()-.5)*30000);scene.add(s);CL.push(s)}}
+const bt=(wl,wn)=>tex(128,128,(x,w,h)=>{x.fillStyle=wl;x.fillRect(0,0,w,h);x.fillStyle=wn;for(let i=6;i<h;i+=22)for(let j=4;j<w;j+=14)x.fillRect(j,i,10,12)}),BT=bt('#8d99a5','#bfe0ee'),BE=bt('#000','#fff');BT.repeat.set(24,1);BE.repeat.set(24,1);
+let trackG=null;
+function buildTrack(){if(trackG){scene.remove(trackG);trackG.traverse(o=>o.geometry&&o.geometry.dispose())}
+ trackG=new THREE.Group();const b=rad(P.beta),Wh=P.width*Math.cos(b),H=P.width*Math.sin(b),Ri=P.R-Wh/2,Ro=P.R+Wh/2,N=Math.max(200,Math.min(900,Math.round(P.R/5)));
+ const pos=[],uv=[],ix=[],sp=[],si=[],circ=2*Math.PI*P.R,rep=circ/60;
+ for(let i=0;i<=N;i++){const f=i/N*2*Math.PI,c=Math.cos(f),s=Math.sin(f);
+  pos.push(Ri*c,0,Ri*s,Ro*c,H,Ro*s);uv.push(i/N*rep,0,i/N*rep,1);
+  const e=Ro+Math.max(H,1)*2.4;sp.push(Ro*c,H,Ro*s,e*c,0,e*s);
+  if(i<N){const a=2*i;ix.push(a,a+2,a+1,a+1,a+2,a+3);si.push(a,a+2,a+1,a+1,a+2,a+3)}}
+ const mk=(p,u,i,m)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));if(u)g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));g.setIndex(i);g.computeVertexNormals();const q=new THREE.Mesh(g,m);q.receiveShadow=true;return q};
+ const t=rwT.clone();t.needsUpdate=true;t.repeat.set(rep,1);
+ trackG.add(mk(pos,uv,ix,new THREE.MeshStandardMaterial({map:t,roughness:P.su==='wet'?.25:.85,metalness:P.su==='ice'?.4:0,color:P.su==='ice'?0xbfe4ff:P.su==='slush'?0xaab4b8:0xffffff,side:THREE.DoubleSide})));
+ trackG.add(mk(sp,null,si,new THREE.MeshStandardMaterial({color:0x56753a,roughness:1,side:THREE.DoubleSide})));
+ const tr=new THREE.InstancedMesh(new THREE.ConeGeometry(14,60,6),new THREE.MeshStandardMaterial({color:0x2f5a2a,roughness:1}),500),d=new THREE.Object3D();
+ for(let i=0;i<500;i++){const inn=Math.random()<.5,r=inn?Math.random()*(Ri-120):Ro+H*2.4+80+Math.random()*1500,f=Math.random()*6.283,sc=.6+Math.random()*.9;
+  d.position.set(r*Math.cos(f),30*sc,r*Math.sin(f));d.scale.setScalar(sc);d.updateMatrix();tr.setMatrixAt(i,d.matrix)}
+ trackG.add(tr);const cnt=Math.min(600,Math.round(circ/60)),li=new THREE.InstancedMesh(new THREE.SphereGeometry(.5,6,4),new THREE.MeshBasicMaterial({color:0xfff2c0}),cnt*2);for(let i=0;i<cnt;i++)for(let k=0;k<2;k++){const f=i/cnt*6.283,rr=k?Ro:Ri;d.position.set(rr*Math.cos(f),(k?H:0)+.4,rr*Math.sin(f));d.scale.setScalar(1);d.updateMatrix();li.setMatrixAt(i*2+k,d.matrix)}li.frustumCulled=false;trackG.add(li);{const bm=window.BM=window.BM||new THREE.MeshStandardMaterial({map:BT,emissiveMap:BE,emissive:0xffe9b0,emissiveIntensity:window.NIGHT?1.4:0,roughness:.5,metalness:.3}),k=Math.min(1,(Ri-80)/320),std=(c,ro,me,em)=>new THREE.MeshStandardMaterial({color:c,roughness:ro,metalness:me||0,emissive:em||0,side:THREE.DoubleSide}),pt=(g,m,x,y,z)=>{const q=new THREE.Mesh(g,m);q.position.set(x,y,z);q.castShadow=q.receiveShadow=true;trackG.add(q);return q};
+ pt(new THREE.PlaneGeometry(420*k,170*k),std(0x4a4c50,.9),0,.1,60*k).rotation.x=-Math.PI/2;pt(new THREE.BoxGeometry(300*k,18,36),bm,0,9,-10*k);
+ pt(new THREE.CylinderGeometry(4,6,64,12),std(0xcfd3d8,.6),-170*k,32,-60*k);pt(new THREE.CylinderGeometry(11,8,9,12),std(0x2a4a5a,.2,.6,0x1d3a4a),-170*k,68,-60*k);
+ for(let i=0;i<3;i++)pt(new THREE.CylinderGeometry(24,24,70,16,1,false,-Math.PI/2,Math.PI),std(0x9aa4ad,.6,.4),(-120+i*90)*k,0,-130*k).rotation.x=-Math.PI/2}
+ scene.add(trackG)}
+
+// ---- aircraft model ----
+const LIV=tex(256,1024,(x,w,h)=>{x.fillStyle='#f3f5f7';x.fillRect(0,0,w,h);x.fillStyle='#9aa1aa';x.fillRect(w*.13,0,w*.24,h);x.fillStyle='#1b4f9c';[.935,.565].forEach(u=>x.fillRect(u*w,h*.1,5,h*.8));x.fillStyle='#16202c';for(let y=h*.14;y<h*.84;y+=11){[.97,.53].forEach(u=>x.fillRect(u*w-2,y,3,5));if(y>h*.22&&y<h*.8)[.905,.595].forEach(u=>x.fillRect(u*w-2,y,3,5))}});
+let plane=null;
+function makePlane(a){const G=new THREE.Group(),M=(c,r,m)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m||0}),
+ w=M(0xf3f5f7,.35,.25),bl=M(0x1b4f9c,.5),dk=M(0x1c1c20,.8);const L=a.len,r=L*.055;const em=M(0xb4bac1,.3,.8),fm=new THREE.MeshStandardMaterial({map:LIV,roughness:.32,metalness:.2}),wm=new THREE.MeshStandardMaterial({color:0xe6e9ed,roughness:.4,metalness:.3,side:THREE.DoubleSide});
+ const add=(m,x,y,z,rx,ry,rz)=>{m.castShadow=m.receiveShadow=true;m.position.set(x,y,z);m.rotation.set(rx||0,ry||0,rz||0);G.add(m);return m};
+ const pr=[];for(let i=0;i<=80;i++){const t=i/80,q=t>.88?Math.sqrt(1-((t-.88)/.12)**2):t<.2?Math.max(.1,1-.8*Math.pow((.2-t)/.2,1.4)):1;pr.push(new THREE.Vector2(r*q+.01,(t-.5)*L))}
+ const fu=add(new THREE.Mesh(new THREE.LatheGeometry(pr,48),fm),0,0,0,0,0,-Math.PI/2);fu.scale.set(a.eng===4?1.12:1,1,1);
+ const s_=a.span/2,xr=L*.06,sh=new THREE.Shape();sh.moveTo(xr,0);sh.lineTo(xr-s_*.66,s_);sh.lineTo(xr-s_*.66-L*.045,s_);sh.lineTo(xr-L*.2,0);sh.closePath();const WG=new THREE.ExtrudeGeometry(sh,{depth:.45,bevelEnabled:false});WG.rotateX(Math.PI/2);
+ 
+ 
+ add(new THREE.Mesh(new THREE.BoxGeometry(L*.2,.001,.01),bl),0,0,0);
+ for(const s of[1,-1]){
+  {const m=add(new THREE.Mesh(WG,wm),0,-r*.5,0);m.scale.z=s;add(new THREE.Mesh(new THREE.BoxGeometry(L*.035,L*.04,.12),wm),xr-s_*.66-L*.02,-r*.5+L*.018,s*s_,0,0,-s*.25)}
+  add(new THREE.Mesh(new THREE.BoxGeometry(L*.07,L*.004,a.span*.18),w),-L*.46,r*.7,s*a.span*.09,0,-s*.4,0);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(r*.38,r*.33,L*.1,20),em),L*.05,-r*1.15,s*a.span*.17,0,0,Math.PI/2);add(new THREE.Mesh(new THREE.CircleGeometry(r*.34,20),dk),L*.05+L*.051,-r*1.15,s*a.span*.17,0,Math.PI/2,0);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(a.rad*.28,a.rad*.28,.5,16),dk),-L*.02,-a.h+a.rad*.28,s*a.tr/2,Math.PI/2,0,0);
+  add(new THREE.Mesh(new THREE.CylinderGeometry(.12,.12,a.h-r,8),dk),-L*.02,-(a.h+r)/2,s*a.tr/2)}
+ if(a.eng===4){for(const s of[1,-1]){add(new THREE.Mesh(new THREE.CylinderGeometry(r*.38,r*.33,L*.1,20),em),-L*.04,-r*1.15,s*a.span*.33,0,0,Math.PI/2);add(new THREE.Mesh(new THREE.CircleGeometry(r*.34,20),dk),-L*.04+L*.051,-r*1.15,s*a.span*.33,0,Math.PI/2,0)}}
+ add(new THREE.Mesh(new THREE.BoxGeometry(L*.11,L*.17,.25),bl),-L*.45,r+L*.07,0,0,0,-.35);
+ add(new THREE.Mesh(new THREE.CylinderGeometry(a.rad*.22,a.rad*.22,.4,16),dk),L*.3,-a.h+a.rad*.22,0,Math.PI/2,0,0);
+ add(new THREE.Mesh(new THREE.CylinderGeometry(.1,.1,a.h-r,8),dk),L*.3,-(a.h+r)/2,0);
+ const ml=(c,x,y,z,s)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(s||.4,8,6),new THREE.MeshBasicMaterial({color:c}));m.position.set(x,y,z);G.add(m);return m},tx=xr-s_*.66-L*.02;
+ ml(0xff2020,tx,-r*.5+.5,-s_);ml(0x20ff40,tx,-r*.5+.5,s_);ml(0xffffff,-L*.5,r*.6,0);G.userData.st=[ml(0xffffff,tx,-r*.5+.8,-s_,.5),ml(0xffffff,tx,-r*.5+.8,s_,.5),ml(0xff3030,0,r*1.05,0,.5)];
+ const ll=new THREE.SpotLight(0xfff3d6,window.NIGHT?3:0,600,.38,.5,1);ll.position.set(L*.3,-r*.6,0);ll.target.position.set(L*.3+150,-r*.6-16,0);G.add(ll,ll.target);G.userData.ll=ll;return G}
+
+const NP=1500,pp=new Float32Array(NP*3).fill(-9999),pc=new Float32Array(NP*3),pv=new Float32Array(NP*3),pl=new Float32Array(NP);let pi=0;
+const pg=new THREE.BufferGeometry();pg.setAttribute('position',new THREE.BufferAttribute(pp,3));pg.setAttribute('color',new THREE.BufferAttribute(pc,3));
+const pts=new THREE.Points(pg,new THREE.PointsMaterial({size:16,map:tex(32,32,x=>{const q=x.createRadialGradient(16,16,0,16,16,16);q.addColorStop(0,'#fff');q.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=q;x.fillRect(0,0,32,32)}),vertexColors:true,transparent:true,opacity:.85,depthWrite:false}));pts.frustumCulled=false;scene.add(pts);
+function emit(p,n,fire,wh){for(let k=0;k<n;k++){const i=pi++%NP,f=fire&&Math.random()<.6;pp.set([p.x+(Math.random()-.5)*30,p.y+Math.random()*6,p.z+(Math.random()-.5)*30],i*3);pv.set([(Math.random()-.5)*8,5+Math.random()*14,(Math.random()-.5)*8],i*3);pl[i]=f?1+Math.random():3+Math.random()*3;pc.set(f?[1,.5,.1]:wh?[.85,.85,.85]:[.12,.12,.12],i*3)}}
+function fx(dt){for(let i=0;i<NP;i++){if(pl[i]>0){pl[i]-=dt;for(let k=0;k<3;k++)pp[i*3+k]+=pv[i*3+k]*dt}else pp[i*3+1]=-9999}pg.attributes.position.needsUpdate=true;pg.attributes.color.needsUpdate=true}
+// ---- simulation state ----
+let S,thr=0,brk=0,steer=0,pit=0,camMode=0,shake=0,BK=0,PAUSE=false,SLOW=false;
+const sm={tgt:new V3(),pos:new V3()};
+function reset(run,mode){const a=AC[P.ac];S={phi:0,v:0,y:0,vy:0,alt:0,air:false,t:0,fuel:0,I:0,scrub:0,pk:{u:0,th:0,m:0},state:run?'run':'ready',pitch:0,done:false,pos:new V3(),f:new V3(1,0,0),n:new V3(0,1,0),end:0,fail:null,ft:6+Math.random()*24,bE:0,tail:false,cause:'',callout:''};
+ if(mode==='land'){S.mode='land';S.v=a.vl*.88;S.air=true;S.alt=90;S.vz=-4;S.pitch=.04}$('res').style.display='none';$('ask').style.display='none';if(run){$('cb').style.display='none';$('ct').textContent='Design the runway ▸'}
+ if(plane)scene.remove(plane);plane=makePlane(a);scene.add(plane);place()}
+function place(){const a=AC[P.ac],b0=rad(P.beta),r=P.R+S.y,c=Math.cos(S.phi),s=Math.sin(S.phi),Ri=P.R-P.width*Math.cos(b0)/2;
+ const bb=S.air?b0+(Math.atan(S.v*S.v/(g0*r))-b0)*Math.min(1,S.alt/40):b0;
+ const f=new V3(-s,0,c),n=new V3(-Math.sin(bb)*c,Math.cos(bb),-Math.sin(bb)*s),X=f,Y=n,Z=new V3().crossVectors(X,Y);
+ const hs=Math.max(0,r-Ri)*Math.tan(b0),pos=new V3(r*c,hs,r*s).addScaledVector(n,a.h);pos.y+=S.alt;
+ S.roll=bb;plane.position.copy(pos);const q=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X,Y,Z));
+ q.multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0,0,1),S.pitch));plane.quaternion.copy(q);S.pos.copy(pos);S.f.copy(f);S.n.copy(n)}
+function landAir(dt){const a=AC[P.ac],au=$('auto').checked,b=P.width*Math.cos(rad(P.beta))/2;
+ S.vz=au?S.vz+(-Math.min(4,Math.max(.8,S.alt/9))-S.vz)*1.5*dt:Math.min(3,Math.max(-10,S.vz+(pit*4-.3)*dt));
+ S.v=Math.max(45,S.v+(au?(.88*a.vl-S.v)*.5:thr*1.5-.5-brk)*dt);S.alt+=S.vz*dt;S.pitch+=((S.vz>-1.5?.1:.035)-S.pitch)*dt;
+ S.vy+=(-.05*S.y-.6*S.vy+steer*1.2+P.wind*.03*Math.sin(S.t*.7))*dt;S.y+=S.vy*dt;S.phi+=S.v/(P.R+S.y)*dt;
+ if(S.alt<=0){S.alt=0;S.air=false;S.td={vz:S.vz,y:S.y};emit(S.pos,60,false,true);shake=.4;S.callout=S.vz<-3?'HARD LANDING':'';
+  if(S.vz<-6||Math.abs(S.y)>b){S.state='crash';S.end=S.t;shake=1;S.cause=S.vz<-6?'Hard landing: the gear collapsed and the wing fuel ignited.':'Touched down off the pavement.'}}}
+function horizon(){const c=$('ah').getContext('2d'),w=170,h=104;c.save();c.clearRect(0,0,w,h);c.translate(w/2,h/2);c.rotate(-(S.roll||0));c.translate(0,S.pitch*220);c.fillStyle='#3a7bd5';c.fillRect(-200,-200,400,200);c.fillStyle='#7a5230';c.fillRect(-200,0,400,200);c.fillStyle='#fff';c.fillRect(-200,-1,400,2);c.restore();c.strokeStyle='#ffd400';c.lineWidth=3;c.beginPath();c.moveTo(w/2-40,h/2);c.lineTo(w/2-12,h/2);c.lineTo(w/2,h/2+8);c.lineTo(w/2+12,h/2);c.lineTo(w/2+40,h/2);c.stroke()}
+function ask(kind){S.kind=kind;const e=$('ask');e.innerHTML='<b>'+(kind==='landing'?'Landing complete.':'Lift-off!')+'</b> View the '+kind+' report?<br><button class="p" id="ay">View report</button> <button id="as">Scorecard</button> <button id="an">Not now</button>';e.style.display='block';$('ay').onclick=()=>{e.style.display='none';report();$('rp').style.display='block'};$('as').onclick=()=>{e.style.display='none';showRes(true)};$('an').onclick=()=>{e.style.display='none'}}
+function dash(){const cv=$('ds'),W=cv.width=innerWidth,H=cv.height=Math.round(innerHeight*.3),c=cv.getContext('2d'),a=AC[P.ac];
+ let g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'#2a2d33');g.addColorStop(.15,'#16181c');g.addColorStop(1,'#0d0e11');c.fillStyle=g;c.fillRect(0,0,W,H);c.fillStyle='#3a3d44';c.fillRect(0,0,W,8);
+ const sz=Math.min(H*.84,W*.27),y0=(H-sz)/2+6,kt=S.v*1.944,v1=.88*a.vl*1.944,vr=.96*a.vl*1.944,cl=S.callout||(S.v>=.96*a.vl&&!S.air?'ROTATE':S.v>=.88*a.vl?'V1':'');
+ const scr=(x,fn)=>{c.save();c.translate(x,y0);c.fillStyle='#000';c.fillRect(-2,-2,sz+4,sz+4);c.beginPath();c.rect(0,0,sz,sz);c.clip();fn();c.restore();c.strokeStyle='#3a3e46';c.lineWidth=3;c.strokeRect(x-2,y0-2,sz+4,sz+4)};
+ scr(W*.1,()=>{c.save();c.translate(sz/2,sz/2);c.rotate(-(S.roll||0));c.translate(0,S.pitch*57.3*sz/45);c.fillStyle='#2f6fcf';c.fillRect(-sz,-sz*2,sz*2,sz*2);c.fillStyle='#7b5632';c.fillRect(-sz,0,sz*2,sz*2);c.strokeStyle='#fff';c.lineWidth=2;c.beginPath();c.moveTo(-sz,0);c.lineTo(sz,0);for(let d=-20;d<=20;d+=5){if(!d)continue;const y=-d*sz/45,w=d%10?sz*.06:sz*.12;c.moveTo(-w,y);c.lineTo(w,y)}c.stroke();c.restore();
+  c.fillStyle='rgba(10,12,16,.7)';c.fillRect(0,0,sz*.2,sz);c.fillRect(sz*.8,0,sz*.2,sz);c.font=(sz*.06)+'px monospace';c.fillStyle='#fff';c.textAlign='right';
+  for(let k=-4;k<=4;k++){const v=Math.round(kt/10)*10+k*10;if(v>=0)c.fillText(v,sz*.18,sz/2-(v-kt)*sz/120+4)}
+  c.fillStyle='#ff4dff';c.fillRect(sz*.19,sz/2-(v1-kt)*sz/120-1,sz*.03,3);c.fillStyle='#3f3';c.fillRect(sz*.19,sz/2-(vr-kt)*sz/120-1,sz*.03,3);c.fillStyle='#000';c.fillRect(0,sz/2-9,sz*.2,18);c.fillStyle='#ff0';c.fillText(kt.toFixed(0),sz*.19,sz/2+5);
+  c.textAlign='left';c.fillStyle='#fff';c.fillText((S.alt*3.28).toFixed(0)+' ft',sz*.82,sz/2+4);c.strokeStyle='#ffd400';c.lineWidth=3;c.beginPath();c.moveTo(sz*.3,sz/2);c.lineTo(sz*.45,sz/2);c.lineTo(sz*.5,sz/2+8);c.lineTo(sz*.55,sz/2);c.lineTo(sz*.7,sz/2);c.stroke()});
+ scr(W/2-sz/2,()=>{c.fillStyle='#0a0f0a';c.fillRect(0,0,sz,sz);c.font=(sz*.055)+'px monospace';c.textAlign='center';
+  for(let i=0;i<4;i++){const dead=(S.fail==='eng'||S.fail==='fire')&&i===(S.fs>0?3:0),n=dead?0:S.state==='ready'?20:96,cx=sz*(.14+i*.24),cy=sz*.28,r=sz*.09;c.strokeStyle='#555';c.lineWidth=4;c.beginPath();c.arc(cx,cy,r,Math.PI*.8,Math.PI*2.2);c.stroke();c.strokeStyle=dead?'#f33':'#3f6';c.beginPath();c.arc(cx,cy,r,Math.PI*.8,Math.PI*(.8+1.4*n/110));c.stroke();c.fillStyle=dead?'#f55':'#fff';c.fillText(n,cx,cy+r*1.7);c.fillStyle='#8cf';c.fillText('N1 '+(i+1),cx,cy-r*1.35)}
+  c.fillStyle='#ffb020';c.font=(sz*.075)+'px monospace';c.fillText(cl,sz/2,sz*.58);c.fillStyle='#ff5050';c.font=(sz*.05)+'px monospace';c.fillText(S.fail?'ECAM: '+{eng:'ENGINE FAIL',tyre:'TIRE BURST',hyd:'HYD LOW PRESS',elec:'ELEC EMER',fire:'ENGINE FIRE',fuel:'FUEL LEAK'}[S.fail]:'',sz/2,sz*.68);c.fillStyle='#9fe';c.fillText('FLAPS 2  TOGA  BRK '+Math.min(999,Math.round(100*S.bE/(.5*a.m*a.vl*a.vl*.55)))+'%',sz/2,sz*.85)});
+ scr(W*.9-sz,()=>{c.fillStyle='#050a10';c.fillRect(0,0,sz,sz);const sc=sz*.4/P.R,r=P.R+S.y,cx=sz*.5,px=cx-r*sc,py=sz*.55;c.strokeStyle='#2f9';c.lineWidth=Math.max(3,P.width*sc);c.beginPath();c.arc(cx,py,P.R*sc,0,7);c.stroke();c.fillStyle='#ff0';c.beginPath();c.moveTo(px,py-12);c.lineTo(px-7,py+8);c.lineTo(px+7,py+8);c.fill();c.fillStyle='#9fe';c.font=(sz*.055)+'px monospace';c.textAlign='left';c.fillText('HDG '+((((S.phi*57.3+90)%360)+360)%360).toFixed(0),6,16);c.fillText('GS '+kt.toFixed(0),6,32);c.fillText('R '+P.R+' m  BANK '+P.beta+'°',6,sz-8)})}
+window.NIGHT=false;let tsT=0;function toast(m){const e=$('ts');e.textContent=m;e.style.display='block';clearTimeout(tsT);tsT=setTimeout(()=>e.style.display='none',3500)}
+function live(msg){if(S&&S.state==='run'){toast('Live change: '+msg);(S.log=S.log||[]).push(S.t.toFixed(1)+' s: '+msg)}else reset(false)}
+function setTime(k){const T={day:[[-3000,2500,-1500],1.7,.35,0xbcd3ea,.9,[1,1,1]],dusk:[[-4000,380,-1500],1.3,.22,0xd8a98a,.85,[1.15,.72,.55]],night:[[-3000,1500,-1500],.12,.07,0x070b16,1.25,[.03,.045,.1]]}[k];sun.position.set(...T[0]);SO.set(...T[0]);sun.intensity=T[1];hemi.intensity=T[2];scene.fog.color.setHex(T[3]);rd.toneMappingExposure=T[4];const u=sky.material.uniforms;u.tn.value.set(...T[5]);u.sd.value.copy(sun.position).normalize();regenEnv();window.NIGHT=k!=='day';CL.forEach(s=>s.material.color.setScalar(k==='night'?.06:k==='dusk'?.7:1));if(window.BM)BM.emissiveIntensity=NIGHT?1.4:0;if(plane&&plane.userData.ll)plane.userData.ll.intensity=NIGHT?3:0}
+const fm_=(x,d=2)=>(+x).toFixed(d);
+function rflat(v){const o=P.beta;P.beta=0;const q=phys(v);P.beta=o;return q}
+function rchart(){const c=$('rc').getContext('2d'),w=720,h=200,a=AC[P.ac],vm=a.vl*.84;c.clearRect(0,0,w,h);c.font='11px monospace';
+ const ln=(fn,col)=>{c.strokeStyle=col;c.lineWidth=2;c.beginPath();for(let i=0;i<=80;i++){const u=Math.min(fn(vm*i/80)/1.6,1),X=40+(w-50)*i/80,Y=h-20-u*(h-30);i?c.lineTo(X,Y):c.moveTo(X,Y)}c.stroke()};
+ ln(v=>phys(v).util,'#4fb0ff');ln(v=>rflat(v).util,'#ff8a4f');const y=h-20-.8/1.6*(h-30);c.strokeStyle='#888';c.beginPath();c.moveTo(40,y);c.lineTo(w-10,y);c.stroke();
+ c.fillStyle='#4fb0ff';c.fillText('banked '+P.beta+'°',50,14);c.fillStyle='#ff8a4f';c.fillText('flat runway, same R (beta=0)',140,14);c.fillStyle='#888';c.fillText('80% limit',w-80,y-4);c.fillText('friction used vs speed (0 to '+(vm*3.6).toFixed(0)+' km/h), 160% top',w/2-120,h-4)}
+function report(){$('rt').textContent=S.kind?S.kind.replace(/^./,c=>c.toUpperCase())+' report':'Engineering report';const a=AC[P.ac],b=rad(P.beta),m=a.m,tb=Math.max(Math.tan(b),1e-3),vi=Math.sqrt(g0*P.R*tb),vm=a.vl*.84,qE=phys(a.vl),f2=fm_;
+ const we=P.wind*Math.sin(Math.min(a.sr/P.R/2,Math.PI/2)),dpsi=a.sr/P.R*57.296,vp=4.63*Math.sqrt(a.tp/6894.76),h=depth()*1e3,i_=P.rain/3.6e6,hf=Math.pow(i_*P.width/2*.02/Math.sqrt(.015),.6)*1e3;
+ const fw=.5*1.225*a.acy*we*Math.sqrt(a.vl**2+we**2)*Math.cos(b)/1e3,bs=Math.atan(a.vl**2/(2*g0*P.R))*57.296;
+ let rows='',pb=0,pf=0,tb_=0,tf=0;for(let i=0;i<=10;i++){const v=a.vl*i/10,q=phys(v),f=rflat(v),air=q.lf>.7;rows+=`<tr><td>${f2(v*3.6,0)}</td><td>${f2(v*v/P.R)}</td><td>${f2(q.n*m/1e3,0)}</td><td>${f2(q.A*m/1e3,1)}</td><td>${f2(q.fy*m/1e3,1)}</td><td>${f2(q.mu)}</td><td>${air?'air':f2(q.util*100,0)+'%'}</td><td>${air?'air':f2(f.util*100,0)+'%'}</td><td>${f2(q.th,1)}</td><td>${air?'-':f2(q.main)}</td><td>${f2(q.dD*m/1e3,2)}</td></tr>`}
+ for(let i=0;i<=80;i++){const v=vm*i/80;pb=Math.max(pb,phys(v).util);pf=Math.max(pf,rflat(v).util);tb_=Math.max(tb_,phys(v).th);tf=Math.max(tf,rflat(v).th)}
+ const k=S.pk||{u:0,th:0,m:0},pen=100*(S.I||0)/a.vl;
+ $('rbody').innerHTML=`<h4>1. Inputs</h4><p><code>${a.len} m ${P.ac} · mass ${m} kg · V_lof ${f2(a.vl*3.6,0)} km/h · ground roll ${a.sr} m · track ${a.tr} m · CG height ${a.h} m</code></p><p><code>beta ${P.beta}° · R ${P.R} m · wind ${P.wind} m/s · rain ${P.rain} mm/h · surface ${P.su} · width ${P.width} m · footprint ${f2(Math.PI*(P.R+P.width/2)**2/1e6,1)} km²</code></p>
+<h4>2. Ideal banking (zero side force)</h4><p><code>v = √(g·R·tanβ) = √(9.81 × ${P.R} × ${f2(tb,4)}) = ${f2(vi,1)} m/s = ${f2(vi*3.6,0)} km/h = ${f2(vi/a.vl)} × V_lof</code></p><p><code>R(250 km/h) = v²/(g tanβ) = ${f2((250/3.6)**2/(g0*tb)/1e3)} km · R(300 km/h) = ${f2((300/3.6)**2/(g0*tb)/1e3)} km</code></p><p>Comfort-balanced bank for this R (equal lean felt at standstill and push felt at lift-off): <code>β* = atan(V_lof²/(2gR)) = ${f2(bs,1)}°</code> (you are at ${P.beta}°).</p>
+<h4>3. Forces at lift-off speed (${f2(a.vl*3.6,0)} km/h)</h4><p><code>a_c = v²/R = ${f2(a.vl**2/P.R)} m/s²</code> · <code>N = m(g cosβ + a_c sinβ) − lift = ${f2(qE.n*m/1e3,0)} kN</code> (floor 0.15 mg)</p><p><code>Tyre force needed A = m(a_c cosβ − g sinβ) = ${f2(qE.A*m/1e3,1)} kN</code> (positive = toward the centre) · grip <code>μ = ${f2(qE.mu)}</code></p>
+<h4>4. Crosswind on a circle</h4><p><code>heading sweep Δψ = s/R = ${a.sr}/${P.R} = ${f2(dpsi,0)}°</code> · <code>W_eff = W sin(Δψ/2) = ${f2(we,1)} m/s</code> · <code>F_w = ½ρ·A_cy·W·√(v²+W²)·cosβ = ${f2(fw,1)} kN</code></p>
+<h4>5. Water film and hydroplaning</h4><p><code>h = (i·L·n/√S)^0.6 = (${i_.toExponential(2)} × ${f2(P.width/Math.cos(b),1)} × 0.02 / √${f2(Math.max(tb,.015),3)})^0.6 = ${f2(h,2)} mm</code> (flat crowned runway: ${f2(hf,2)} mm) · <code>v_p = 9√p_psi = ${f2(vp,0)} m/s</code> → ${P.su==='dry'||P.su==='ice'?'no film on this surface':h>2.5&&vp<a.vl?'<b>hydroplaning possible above '+f2(vp*3.6,0)+' km/h</b> (depth above 2.5 mm)':'film below the 2.5 mm threshold'}</p>
+<h4>6. Speed profile (take-off)</h4><table><tr><th>km/h</th><th>a_c m/s²</th><th>N kN</th><th>A kN</th><th>F_y kN</th><th>μ</th><th>used</th><th>used flat</th><th>conflict°</th><th>gear ratio</th><th>scrub drag kN</th></tr>${rows}</table><p style='color:var(--mu)'>F_y = |A| + wind (worst side); used = √(F_x²+F_y²)/(μN); conflict = |β − atan2(g sinβ − a_c cosβ, g cosβ + a_c sinβ)|; scrub drag = F²/(C_α N) with C_α = 8 per rad. Rows past 70% lift show air.</p>
+<h4>7. Banked vs flat runway, same radius</h4><table><tr><th></th><th>peak friction used</th><th>peak conflict</th></tr><tr><td>banked ${P.beta}°</td><td>${f2(pb*100,0)}%</td><td>${f2(tb_,1)}°</td></tr><tr><td>flat</td><td>${f2(pf*100,0)}%</td><td>${f2(tf,1)}°</td></tr></table><p>${pf>1&&pb<=1?'Banking turns a skidding design into a grippy one.':pb>pf?'At this setting banking demands more grip than a flat circle (it is over-banked for the speeds flown).':'Both designs hold.'}</p>
+<h4>8. Last run</h4><p><code>status ${S.state}${S.mode==='land'?' (landing)':''} · peak friction ${f2(k.u*100,0)}% · peak conflict ${f2(k.th,1)}° · peak main-gear ratio ${f2(k.m)} (limit ${a.vl>0?'0.5':''}) · cornering fuel ${f2((S.fuel||0)*1e3,0)} g = ${f2(pen,2)}% of roll fuel · scrub energy ${f2((S.scrub||0)/1e6,2)} MJ · brake energy ${f2(100*(S.bE||0)/(.5*m*a.vl*a.vl*.55),0)}% of limit · failure ${S.fail||'none'} · tail strike ${S.tail?'yes':'no'}${S.td?' · touchdown sink '+f2(-S.td.vz,1)+' m/s':''}${S.cause?'<br>cause: '+S.cause:''}${S.log?'<br>live changes: '+S.log.join('; '):''}</code></p>
+<h4>9. Assumptions</h4><p style='color:var(--mu)'>Representative aircraft data, not type-certified. Friction, comfort, strut limits and Manning roughness are assumed placeholders. Ground-roll model only: no gusts, anti-skid dynamics, pilot lag or full flight dynamics. Not an airport design specification.</p>`;rchart()}
+let AU=null;
+function audio(){if(AU)return;try{const c=new(window.AudioContext||window.webkitAudioContext)(),b=c.createBuffer(1,c.sampleRate*2,c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ const nz=(t,f)=>{const s=c.createBufferSource();s.buffer=b;s.loop=true;const q=c.createBiquadFilter();q.type=t;q.frequency.value=f;const g=c.createGain();g.gain.value=0;s.connect(q);q.connect(g);g.connect(c.destination);s.start();return{q,g}};
+ const e=nz('lowpass',300),k=nz('bandpass',2500),o=c.createOscillator(),og=c.createGain(),bz=c.createOscillator(),bg=c.createGain();o.type='sawtooth';bz.type='square';bz.frequency.value=900;og.gain.value=0;bg.gain.value=0;o.connect(og);og.connect(c.destination);bz.connect(bg);bg.connect(c.destination);o.start();bz.start();AU={c,e,k,o,og,bg}}catch(x){}}
+function snd(t){if(!AU)return;const a=AC[P.ac],on=S.state==='run'?1:0,sp=Math.min(1,S.v/a.vl),T=AU.c.currentTime,boom=S.state==='crash'&&S.t-S.end<3;
+ AU.e.q.frequency.setTargetAtTime(boom?120:300+on*900+sp*500,T,.1);AU.e.g.gain.setTargetAtTime(boom?.6:.05+on*.12+sp*.08,T,.1);AU.o.frequency.setTargetAtTime(55+on*90+sp*60,T,.2);AU.og.gain.setTargetAtTime(.04*on,T,.2);
+ AU.k.g.gain.setTargetAtTime(S.slide&&on?.12:S.v>5&&!S.air&&on?.01+sp*.02:0,T,.05);AU.bg.gain.setTargetAtTime(S.callout&&on&&Math.floor(t/400)%2?.04:0,T,.01)}
+function step(dt){const a=AC[P.ac];if(S.state==='crash'){S.t+=dt;S.v*=1-.6*dt;S.phi+=S.v/(P.R+S.y)*dt;S.vy+=(S.y>=0?1:-1)*1.5*dt;S.y+=S.vy*dt;S.pitch=-.08;return}if(S.state!=='run')return;S.t+=dt;if(S.mode==='land'&&S.air){landAir(dt);return}
+ const tAuto=$('auto').checked,L_=S.mode==='land',tt=L_?0:tAuto?1:thr,bk=(L_&&tAuto&&S.v>1?1:brk)*(S.fail==='hyd'?.5:1),ax=a.vl*a.vl/(2*a.sr)*(S.fail==='eng'||S.fail==='fire'?.75:1);if($('fl').checked&&!S.fail&&S.t>S.ft&&S.v>12&&!S.air){S.fail=['eng','tyre','hyd','elec','fire','fuel'][Math.floor(Math.random()*6)];S.fs=Math.random()<.5?1:-1;S.fT=S.t;S.callout={eng:'ENG '+(S.fs>0?4:1)+' FAIL',tyre:'TYRE BURST',hyd:'HYD LO PR: BRAKES/STEERING DEGRADED',elec:'ELEC EMER CONFIG',fire:'ENG '+(S.fs>0?4:1)+' FIRE',fuel:'FUEL LEAK R WING'}[S.fail];shake=.7}
+ if(!S.air){S.v=Math.max(0,S.v+(tt*ax-bk*3.5-(S.fail==='tyre'?.8:0))*dt);S.bE+=bk*2.1*a.m*S.v*dt;BK=bk*3.5*(1-.45*(S.v/a.vl)**2);const q=phys(S.v);BK=0;const cr=m=>{S.state='crash';S.end=S.t;shake=1;S.cause=m};if(q.lt>=1)cr('Rollover: lateral load transfer exceeded the gear track and a wing struck the ground.');if(S.v>1.27*a.vl)cr('Tyre speed limit exceeded; the tyres failed and the aircraft left the runway.');if(S.fail==='fire'&&S.t-S.fT>25&&S.v>3)cr('The engine fire burned through the wing spar before the aircraft stopped.');if(S.bE>.5*a.m*a.vl*a.vl*.55*(S.fail==='fuel'?.5:1.3))cr('Brake fire after a high-energy rejected take-off spread to the wing.');
+  const ex=q.lf>.7?0:Math.max(0,q.fy-q.cap),sg=q.A>=0?1:-1;
+  const ctl=ex>0?0:S.fail?-.5*S.vy:Math.max(-1.5,Math.min(1.5,-.08*S.y-.9*S.vy));
+  S.vy+=(sg*ex+steer*1.2*(S.fail==='hyd'?.35:1)*Math.min(1,S.v/25)+ctl+(S.fail==='eng'||S.fail==='fire'?-S.fs*.9*Math.min(1,S.v/20):0)+(S.fail==='tyre'?S.fs*.6:0))*dt;S.y+=S.vy*dt;S.phi+=S.v/(P.R+S.y)*dt;
+  S.pk.u=Math.max(S.pk.u,q.util);if(S.mode==='land'&&S.v<2&&!S.done){S.done=true;S.state='lift';ask('landing')}S.pk.th=Math.max(S.pk.th,q.th);S.pk.m=Math.max(S.pk.m,q.main);
+  S.I+=q.dD*dt*(tt>0);S.fuel+=a.ts*q.dD*a.m*dt*(tt>0);S.scrub+=q.dD*a.m*S.v*dt;S.slide=ex>0;
+  if(Math.abs(S.y)>P.width*Math.cos(rad(P.beta))/2+2){S.state='crash';S.end=S.t;shake=1;S.cause='The tyres could not supply the side force the speed demanded. The aircraft slid off the pavement, the wing dug in and the fuel ignited.'}
+  const vr=.96*a.vl;if(tAuto){if(S.v>=vr)S.pitch=Math.min(.14,S.pitch+.052*dt)}else S.pitch=Math.max(0,Math.min(.3,S.pitch+pit*.055*dt));if(S.pitch>.175&&!S.tail){S.tail=true;S.callout='TAIL STRIKE'}if(S.v>=a.vl&&S.pitch>=.09){S.air=true;S.end=S.t;ask('take-off')}}
+ else{S.alt+=S.v*Math.sin(S.pitch*.7)*dt;S.pitch=tAuto?Math.min(.2,S.pitch+.05*dt):Math.max(0,Math.min(.3,S.pitch+pit*.05*dt));S.phi+=S.v/(P.R+S.y)*dt;}}
+function showRes(ok){const a=AC[P.ac],pk=S.pk,pen=100*S.I/a.vl,fp=Math.PI*(P.R+P.width/2)**2/1e6;
+ const ck=[[pk.u<=.8,'Tyre friction peak '+(pk.u*100).toFixed(0)+'% (limit 80%)'],[pk.th<=10,'Comfort conflict '+pk.th.toFixed(1)+'° (ref 10°)'],
+ [pen<=2,'Cornering fuel penalty '+(S.fuel*1000).toFixed(0)+' g = '+pen.toFixed(1)+'%'],[pk.m<=.5,'Main-gear side ratio '+pk.m.toFixed(2)+' (limit 0.5)'],[fp<=15,'Footprint '+fp.toFixed(1)+' km² (target 15)']];
+ if(S.mode==='land'&&S.td)ck.push([S.td.vz>-3,'Touchdown sink '+(-S.td.vz).toFixed(1)+' m/s (limit 3)'],[Math.abs(S.td.y)<8,'Touchdown '+Math.abs(S.td.y).toFixed(0)+' m off centreline']);ck.push([!S.tail,'No tail strike (pitch ≤ 10° on the ground)']);const st=ok?Math.round(5*ck.filter(c=>c[0]).length/ck.length):0;
+ $('res').innerHTML='<h2>'+(ok?(S.mode==='land'?'Landed':'Lift-off!'):'Crash')+'</h2><div class="s">'+'★'.repeat(st)+'☆'.repeat(5-st)+'</div><div class="k">'+
+  (ok?ck.map(c=>(c[0]?'✓ ':'✗ ')+c[1]).join('<br>'):(S.cause||'')+' Review the manual, then adjust bank, radius or surface.')+
+  '</div><button class="p" id="again">Fly again</button>';$('res').style.display='block';$('again').onclick=()=>reset(true,S.mode)}
+
+// ---- UI ----
+const SL=[['beta','Bank angle β',0,22,.5,'°'],['R','Radius R',500,6000,10,' m'],['wind','Wind',0,25,1,' m/s'],['rain','Rain',0,150,5,' mm/h'],['width','Pavement width',30,60,1,' m']];
+$('sl').innerHTML=SL.map(s=>`<div class="sl"><label><span>${s[1]}</span><b id="v_${s[0]}"></b></label><input type="range" id="i_${s[0]}" min="${s[2]}" max="${s[3]}" step="${s[4]}" value="${P[s[0]]}"></div>`).join('');
+function syncLabels(){SL.forEach(s=>{$('v_'+s[0]).textContent=P[s[0]]+s[5];$('i_'+s[0]).value=P[s[0]]});$('bV').textContent=P.beta+'°'}
+SL.forEach(s=>$('i_'+s[0]).oninput=e=>{const o=P[s[0]];P[s[0]]=+e.target.value;syncLabels();if(['beta','R','width'].includes(s[0]))buildTrack();live(s[1]+' '+o+' → '+P[s[0]]+s[5])});
+$('ac').onchange=e=>{P.ac=e.target.value;reset(false)};
+$('su').onchange=e=>{P.su=e.target.value;buildTrack();live('surface → '+P.su)};
+const rFor=k=>{P.R=Math.round(Math.min(6000,Math.max(500,(k/3.6)**2/(g0*Math.tan(rad(Math.max(P.beta,1)))))/10)*10);syncLabels();buildTrack();live('R → '+P.R+' m')};
+$('r250').onclick=()=>rFor(250);$('r300').onclick=()=>rFor(300);
+$('go').onclick=()=>reset(true);$('cam').onclick=()=>camMode=(camMode+1)%4;$('mb').onclick=()=>$('mp').style.display='block';$('ld').onclick=()=>reset(true,'land');$('tod').onchange=e=>setTime(e.target.value);$('ct').onclick=()=>{const c=$('cb'),h=c.style.display==='none';c.style.display=h?'block':'none';$('ct').textContent='Design the runway '+(h?'▾':'▸')};$('rpb').onclick=()=>{report();$('rp').style.display='block'};$('rx').onclick=()=>$('rp').style.display='none';$('rcp').onclick=()=>{try{navigator.clipboard.writeText($('rbody').innerText)}catch(e){}};addEventListener('pointerdown',audio);addEventListener('keydown',audio);$('mx').onclick=()=>$('mp').style.display='none';
+const hold=(id,fn)=>{const b=$(id);['pointerdown'].forEach(e=>b.addEventListener(e,()=>fn(1)));['pointerup','pointerleave'].forEach(e=>b.addEventListener(e,()=>fn(0)))};
+hold('tb',v=>thr=v);hold('bk',v=>brk=v);
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(k==='p'){PAUSE=!PAUSE;toast(PAUSE?'Paused: adjust parameters, press P to resume':'Resumed')}if(k==='o'){SLOW=!SLOW;toast(SLOW?'Slow motion 0.3x':'Normal speed')}if(k==='w')thr=1;if(k==='arrowup')pit=1;if(k==='arrowdown')pit=-1;if(k==='s')brk=1;if(k==='a')steer=-1;if(k==='d')steer=1;
+ if(k==='c')camMode=(camMode+1)%4;if(k==='r')reset(false);if(k===' ')reset(true)});
+addEventListener('keyup',e=>{const k=e.key.toLowerCase();if(k==='w')thr=0;if(k==='arrowup'||k==='arrowdown')pit=0;if(k==='s')brk=0;if(k==='a'||k==='d')steer=0});
+
+const chc=$('ch').getContext('2d');
+function chart(){const w=420,h=110,a=AC[P.ac],c=chc;c.clearRect(0,0,w,h);const vm=a.vl*.84;
+ c.strokeStyle='rgba(128,128,128,.4)';c.beginPath();c.moveTo(0,h-.8/1.6*h);c.lineTo(w,h-.8/1.6*h);c.stroke();
+ c.strokeStyle='#4fb0ff';c.lineWidth=2.5;c.beginPath();
+ for(let i=0;i<=80;i++){const v=vm*i/80,u=Math.min(phys(v).util/1.6,1);i?c.lineTo(w*i/80,h-u*h):c.moveTo(0,h-u*h)}c.stroke();
+ const vi=Math.sqrt(g0*P.R*Math.tan(rad(P.beta)));c.fillStyle='rgba(255,200,60,.9)';if(vi<vm)c.fillRect(w*vi/vm-1,0,2,h);
+ const q=phys(Math.min(S.v,vm));c.fillStyle=q.util>1?'#ff4d4d':'#3ddc84';c.beginPath();c.arc(w*Math.min(S.v,vm)/vm,h-Math.min(q.util/1.6,1)*h,6,0,7);c.fill()}
+function hud(){$('cp').style.display=camMode===2?'block':'none';$('ds').style.display=camMode===2?'block':'none';if(camMode===2)dash();$('sat').style.display=camMode===3?'block':'none';const a=AC[P.ac],q=phys(S.v),u=S.state==='run'&&!S.air?q.util:0,vi=Math.sqrt(g0*P.R*Math.tan(rad(P.beta)));
+ $('vS').textContent=(S.v*3.6).toFixed(0)+' / '+(a.vl*3.6).toFixed(0)+' km/h';$('vI').textContent=(vi*3.6).toFixed(0)+' km/h';$('dv').textContent=S.state==='run'?((S.v-vi)*3.6>=0?'+':'')+((S.v-vi)*3.6).toFixed(0)+' km/h '+(S.v<vi-3?'slow: slides down':S.v>vi+3?'fast: drifts out':'balanced'):'-';
+ $('th').textContent=q.th.toFixed(1)+'°';$('mg').textContent=q.main.toFixed(2);$('fu').textContent=(S.fuel*1000).toFixed(0)+' g';
+ $('wf').textContent=(q.h*1000).toFixed(1)+' mm'+(q.hy?' ⚠ hydroplane':'');$('fp').textContent=(Math.PI*(P.R+P.width/2)**2/1e6).toFixed(1)+' km²';
+ $('uV').textContent=(u*100).toFixed(0)+'%';const ub=$('uB');ub.style.width=Math.min(u/1.2*100,100)+'%';ub.style.background=u>1?'#ff4d4d':u>.8?'#ffb020':'#3ddc84';
+ $('st').textContent={ready:'Ready — press Launch',run:S.air?'Airborne!':(S.slide?'⚠ SKIDDING':'Rolling — grip OK'),crash:'Runway excursion',lift:'Lift-off complete'}[S.state];
+ if(S.state==='crash'&&S.t-S.end>3&&!S.done){S.done=true;showRes(false)}
+ const kt=S.v*1.944,v1=.88*a.vl,vr=.96*a.vl,cl=S.callout||(S.v>=vr&&!S.air?'ROTATE':S.v>=v1?'V1':S.v>=.1*a.vl?'80 KNOTS':''),bl=S.bE/(.5*a.m*a.vl*a.vl*.55);
+ $('pfd').innerHTML=S.fail==='elec'?'<span style="color:#f55">ELEC EMER: STBY INSTRUMENTS ONLY</span><br>PITCH '+(S.pitch*57.3).toFixed(0)+'°':'SPD <b>'+kt.toFixed(0)+'</b> kt &nbsp; V1 '+(v1*1.944).toFixed(0)+' VR '+(vr*1.944).toFixed(0)+'<br>PITCH <b>'+(S.pitch*57.3).toFixed(1)+'°</b> &nbsp; ALT <b>'+(S.alt*3.28).toFixed(0)+'</b> ft &nbsp; BANK '+P.beta+'°<br>N1 '+[1,2,3,4].map(i=>(S.fail==='eng'||S.fail==='fire')&&i===(S.fs>0?4:1)?'<span style="color:#f55">0</span>':S.state==='ready'?'20':'96').join(' / ')+'<br><span style="color:#ffb020;font-size:16px">'+cl+(bl>.7?' · BRAKE TEMP '+(bl>1?'FIRE':'HIGH'):'')+'</span>';
+ if(S.callout&&S.state==='run')$('st').textContent='⚠ '+S.callout;if(camMode===2)horizon();chart()}
+
+// ---- loop ----
+function resize(){rd.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}addEventListener('resize',resize);
+let last=performance.now(),fr=0;
+function loop(t){requestAnimationFrame(loop);const dt=Math.min((t-last)/1000,.05);last=t;const sub=$('warp').checked?3:1;
+ for(let i=0;i<sub;i++)step(PAUSE?0:dt*(SLOW?.3:1));place();plane.scale.setScalar(camMode===3?6:1);sun.target.position.copy(S.pos);sun.position.copy(S.pos).add(SO);sun.target.updateMatrixWorld();plane.visible=camMode!==2;if(S.state==='crash'&&S.t-S.end<25){emit(S.pos,12,true);emit(S.pos,5,false)}if((S.fail==='eng'||S.fail==='fire')&&S.state==='run')emit(S.pos,S.fail==='fire'?4:1,S.fail==='fire');if(S.slide&&S.state==='run'&&!S.air)emit(S.pos,6,false,true);const tm=t%1100;plane.userData.st&&plane.userData.st.forEach(m=>m.visible=tm<80||(tm>180&&tm<260));fx(dt);snd(t);
+ const a=AC[P.ac],L=a.len,f=S.f,o=new V3(Math.cos(S.phi),0,Math.sin(S.phi)),p=S.pos;let want,look;
+ if(camMode===0){want=p.clone().addScaledVector(f,-L*2.4).addScaledVector(o,-L*.3);want.y+=L*.75;look=p.clone().addScaledVector(f,L*.6)}
+ else if(camMode===1){want=p.clone().addScaledVector(o,-L*3.2).addScaledVector(f,-L*.8);want.y=p.y+L*.5;look=p.clone()}
+ else if(camMode===2){want=p.clone().addScaledVector(f,L*.4).addScaledVector(S.n,L*.045);look=p.clone().addScaledVector(f,L*.4+100).addScaledVector(S.n,L*.045+100*Math.tan(S.pitch))}
+ else{want=new V3(p.x,900,p.z+1);look=p.clone()}
+ cam.position.lerp(want,camMode===2?1:camMode===3?.08:.12);sm.tgt.lerp(look,camMode===2?1:.2);
+ if(shake>0){cam.position.x+=(Math.random()-.5)*shake*4;cam.position.y+=(Math.random()-.5)*shake*4;shake*=.93}
+ cam.up.copy(camMode===2?S.n:camMode===3?S.f:new V3(0,1,0));cam.lookAt(sm.tgt);cam.fov=camMode===2?68:camMode===3?30:55+Math.min(S.v/a.vl,1)*14;cam.updateProjectionMatrix();sky.position.copy(cam.position);
+ if(fr++%3===0)hud();rd.render(scene,cam)}
+syncLabels();resize();buildTrack();reset(false);
+cam.position.set(0,200,-P.R+300);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
